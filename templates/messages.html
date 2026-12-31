@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_verified_badge.html" import verified_badge %}
+
+{% block title %}Messages{% endblock %}
+
+{% block content %}
+<section class="messages-shell">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Private conversations</p>
+            <h1>Messages</h1>
+        </div>
+    </header>
+    {% if conversations %}
+    <section class="conversation-list" aria-label="Your conversations">
+        {% for conversation in conversations %}
+        <a class="conversation-card"
+           href="{{ url_for('message_thread', username=conversation['username']) }}">
+            <img class="conversation-avatar"
+                 src="{{ url_for('static', filename=conversation['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                 alt="">
+            <span class="conversation-details">
+                <span class="conversation-name-line">
+                    <strong>{{ conversation['name'] }}</strong>
+                    {{ verified_badge(conversation['is_verified']) }}
+                </span>
+                <span class="conversation-username">@{{ conversation['username'] }}</span>
+                <span class="conversation-preview">{{ conversation['content'] }}</span>
+            </span>
+            <time>{{ conversation['created_at'] }}</time>
+        </a>
+        {% endfor %}
+    </section>
+    {% else %}
+    <div class="empty-state messages-empty">
+        <h2>No conversations yet</h2>
+        <p>Visit someone’s profile and select Message to start a conversation.</p>
+        <a class="button button-primary" href="{{ url_for('search') }}">Find people</a>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Bio{% endblock %}
+{% block content %}
+<form class="form-shell profile-bio-form" action="{{ url_for('bio') }}" method="POST">
+    <label for="profile-bio-input">Bio</label>
+    <textarea id="profile-bio-input" name="bio" rows="4"
+              placeholder="Write a short bio...">{{ bio }}</textarea>
+    <button class="button button-primary" type="submit">Save bio</button>
+</form>
+{% endblock %}

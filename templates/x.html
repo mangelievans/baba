@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 2rem; }
+    .post { border: 1px solid #e1e8ed; border-radius: 12px; padding: 1rem; max-width: 420px; }
+    .like-btn {
+      position: relative; background: none; border: none; font-size: 1.5rem;
+      cursor: pointer; padding: 4px 8px;
+    }
+    .burst {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; animation: pop 0.6s ease-out forwards;
+    }
+    @keyframes pop {
+      0%   { transform: translate(-50%, -50%) scale(0.5); opacity: 1; }
+      60%  { transform: translate(-50%, -120%) scale(1.6); opacity: 1; }
+      100% { transform: translate(-50%, -150%) scale(1.2); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="post">
+    <p id="post-text">Merry Christmas everyone! Wishing you a festive holiday 🎄</p>
+    <button class="like-btn" id="like-btn">🤍</button>
+  </div>
+
+  <script>
+    // 1. Remote campaign config (usually fetched from an API/CDN)
+    const CAMPAIGNS = [
+      { active: true, keywords: ["christmas", "festive", "holiday"], icon: "🦆" }
+    ];
+
+    const btn = document.getElementById("like-btn");
+    const text = document.getElementById("post-text").textContent.toLowerCase();
+    let liked = false;
+
+    // 2. Match post text against active rules
+    const match = CAMPAIGNS.find(c => c.active && c.keywords.some(w => text.includes(w)));
+
+    // 3. Toggle state + play custom burst overlay
+    btn.addEventListener("click", () => {
+      liked = !liked;
+      btn.firstChild.textContent = liked ? "❤️" : "🤍";
+
+      if (liked && match) {
+        const burst = document.createElement("span");
+        burst.className = "burst";
+        burst.textContent = match.icon;
+        btn.appendChild(burst);
+        setTimeout(() => burst.remove(), 600);
+      }
+    });
+  </script>
+</body>
+</html>

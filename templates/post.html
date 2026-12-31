@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Create a post{% endblock %}
+{% block content %}
+<section class="post-compose-page">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Share with your campus</p>
+            <h1>Create a post</h1>
+        </div>
+    </header>
+
+    {% if session.get('user_id') %}
+    <section class="post-compose-card" aria-label="Create a post">
+        <div class="post-compose-author">
+            <div class="avatar">
+                <img src="{{ url_for('static', filename=current_user['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                     alt="">
+            </div>
+            <div>
+                <strong>{{ current_user['name'] }}</strong>
+                <span>@{{ session.get('username') }}</span>
+            </div>
+        </div>
+        {% include "_post_composer_form.html" %}
+        <a class="button button-secondary post-compose-cancel"
+           href="{{ url_for('home') }}">Cancel</a>
+    </section>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}
+Following
+{% endblock %}
+
+{% block content %}
+<h2>Following list</h2>
+{% if following %}
+{% for user in following %}
+<form>
+    <a href="{{ url_for('profile', username=user['username']) }}">
+        {{ user['name'] }}@{{ user['username'] }}
+    </a>
+</form>
+{% endfor %}
+{% else %}
+<p>There is nothing to see here.</p>
+{% endif %}
+
+{% endblock %}

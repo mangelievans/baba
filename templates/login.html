@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %} Login
+{%endblock%}
+{%block content%}
+<section class="form-shell auth-shell">
+    <p class="eyebrow">Welcome back</p>
+    <h1>Login</h1>
+    <form action="{{url_for('login')}}" method="POST">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" placeholder="Enter your username" required>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" placeholder="Enter your password" required>
+        <button class="button button-primary" type="submit">Login</button>
+    </form>
+    <p class="auth-switch">Don't have an account? <a href="{{url_for('register')}}">Register here</a></p>
+</section>
+{%endblock%}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_verified_badge.html" import verified_badge %}
+
+{% block title %}Chat with @{{ recipient['username'] }}{% endblock %}
+
+{% block content %}
+<section class="message-thread"
+         data-events-url="{{ url_for('message_events', username=recipient['username'], after=latest_message_id) }}"
+         data-send-url="{{ url_for('send_message', username=recipient['username']) }}"
+         data-static-url="{{ url_for('static', filename='') }}"
+         data-current-user-id="{{ current_user_id }}">
+    <header class="message-thread-header">
+        <a class="message-back-link" href="{{ url_for('messages') }}" aria-label="Back to messages">&larr;</a>
+        <img class="conversation-avatar"
+             src="{{ url_for('static', filename=recipient['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+             alt="">
+        <div>
+            <h1 class="message-recipient-name">
+                {{ recipient['name'] }}{{ verified_badge(recipient['is_verified']) }}
+            </h1>
+            <p>@{{ recipient['username'] }}</p>
+        </div>
+    </header>
+
+    <div class="message-live-status" role="status" aria-live="polite">Connecting to live messages…</div>
+    <ol class="message-list" id="message-list" aria-label="Conversation with {{ recipient['name'] }}">
+        {% for message in messages %}
+        <li class="message-item {{ 'message-own' if message['sender_id'] == current_user_id else 'message-incoming' }}"
+            data-message-id="{{ message['id'] }}">
+            {% if message['sender_id'] != current_user_id %}
+            <img class="message-avatar"
+                 src="{{ url_for('static', filename=message['sender_avatar'] or 'uploads/avatars/image.png') }}"
+                 alt="">
+            {% endif %}
+            <div class="message-bubble">
+                <p>{{ message['content'] }}</p>
+                <time>{{ message['created_at'] }}</time>
+            </div>
+        </li>
+        {% endfor %}
+    </ol>
+
+    <p class="message-error" id="message-error" role="alert" hidden></p>
+    <form class="message-compose" id="message-form">
+        <label class="visually-hidden" for="message-content">Write a message</label>
+        <textarea id="message-content" name="content" rows="2" maxlength="2000"
+                  placeholder="Write a message…" required></textarea>
+        <button class="button button-primary" type="submit">Send</button>
+    </form>
+</section>
+<script src="{{ url_for('static', filename='messages.js') }}" defer></script>
+{% endblock %}

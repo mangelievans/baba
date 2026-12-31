@@ -1,0 +1,180 @@
+<!doctype html>
+<html data-theme="system" data-theme-mode="system">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>{% block title %}BabaFy{% endblock %}</title>
+        <script>
+            (() => {
+                const root = document.documentElement;
+                let mode = "system";
+                try {
+                    const saved = localStorage.getItem("sociallink-theme");
+                    if (["system", "light", "dark"].includes(saved)) {
+                        mode = saved;
+                    }
+                } catch (error) {
+                    console.warn("Could not read the saved theme preference.", error);
+                }
+                root.dataset.themeMode = mode;
+                root.dataset.theme = mode === "system"
+                    ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+                    : mode;
+            })();
+        </script>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    </head>
+    <body class="{% if session.get('user_id') %}is-authenticated{% endif %}"
+          data-mention-users-url="{{ url_for('mention_users') }}">
+        <nav class="navbar">
+            <a class="brand" href="{{ url_for('home') }}" aria-label="BabaFy home">
+                <span class="brand-mark">BF</span>
+                <span>BabaFy</span>
+            </a>
+            <div class="nav-links">
+                
+                {% if session.get('user_id') %}
+                <a href="{{ url_for('home') }}">Home</a>
+                <a href="{{ url_for('post') }}">Post</a>
+                <a href="{{ url_for('messages') }}">Messages</a>
+                <div class="notification-widget"
+                     data-events-url="{{ url_for('notification_events', after=notifications_latest_id) }}"
+                     data-read-all-url="{{ url_for('mark_all_notifications_read') }}"
+                     data-static-url="{{ url_for('static', filename='') }}">
+                    <button class="notification-trigger" id="notification-trigger"
+                            type="button" aria-label="Notifications, {{ notification_count }} unread"
+                            aria-expanded="false" aria-controls="notification-panel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+                            <path d="M10 21h4"/>
+                        </svg>
+                        <span class="notification-badge" id="notification-badge"
+                              {% if not notification_count %}hidden{% endif %}>{{ notification_count }}</span>
+                    </button>
+                    <section class="notification-panel" id="notification-panel" hidden
+                             aria-label="Notifications">
+                        <header class="notification-panel-header">
+                            <strong>Notifications</strong>
+                            <button type="button" id="notification-read-all"
+                                    {% if not notification_count %}disabled{% endif %}>Mark all read</button>
+                        </header>
+                        <p class="notification-error" id="notification-error" role="alert" hidden></p>
+                        <ol class="notification-list" id="notification-list">
+                            {% for notification in notifications %}
+                            <li class="notification-item{% if not notification['read'] %} is-unread{% endif %}"
+                                data-notification-id="{{ notification['id'] }}">
+                                <a href="{{ notification['url'] }}">
+                                    <img src="{{ url_for('static', filename=notification['actor_avatar']) }}"
+                                         alt="">
+                                    <span>
+                                        <strong>{{ notification['text'] }}</strong>
+                                        <time>{{ notification['created_at'] }}</time>
+                                    </span>
+                                </a>
+                            </li>
+                            {% else %}
+                            <li class="notification-empty" id="notification-empty">You’re all caught up.</li>
+                            {% endfor %}
+                        </ol>
+                    </section>
+                </div>
+                <a href="{{ url_for('profile', username=session['username']) }}">Profile</a>
+                <a href="{{url_for('search')}}">🔍</a>
+                <a class="nav-action" href="{{ url_for('logout') }}">Logout</a>
+                {% else %}
+                <a href="{{url_for('search')}}">🔍</a>
+                <a href="{{ url_for('register') }}">Register</a>
+                <a class="nav-action" href="{{ url_for('login') }}">Login</a>
+                
+                {% endif %}
+            </div>
+            <button class="theme-toggle" id="theme-toggle" type="button"
+                    aria-label="Theme: System" title="Theme: System">
+                <svg class="theme-icon theme-icon-system" viewBox="0 0 24 24"
+                     aria-hidden="true" focusable="false">
+                    <rect x="3" y="4" width="18" height="13" rx="2"></rect>
+                    <path d="M8 21h8m-4-4v4"></path>
+                </svg>
+                <svg class="theme-icon theme-icon-light" viewBox="0 0 24 24"
+                     aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+                </svg>
+                <svg class="theme-icon theme-icon-dark" viewBox="0 0 24 24"
+                     aria-hidden="true" focusable="false">
+                    <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path>
+                </svg>
+                <span class="theme-toggle-label">System</span>
+            </button>
+        </nav>
+
+        {% if session.get('user_id') %}
+        <nav class="bottom-nav" aria-label="Main navigation">
+            <a class="bottom-nav-link{% if request.endpoint == 'home' %} is-active{% endif %}"
+               href="{{ url_for('home') }}"
+               aria-label="Home"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>
+                </svg>
+                <span class="visually-hidden">Home</span>
+            </a>
+            <a class="bottom-nav-link{% if request.endpoint == 'search' %} is-active{% endif %}"
+               href="{{ url_for('search') }}"
+               aria-label="Search"{% if request.endpoint == 'search' %} aria-current="page"{% endif %}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <circle cx="10.8" cy="10.8" r="7.3"/>
+                    <path d="m16.2 16.2 5 5"/>
+                </svg>
+                <span class="visually-hidden">Search</span>
+            </a>
+            <a class="bottom-nav-link{% if request.endpoint == 'notifications' %} is-active{% endif %}"
+               href="{{ url_for('notifications') }}"
+               aria-label="Notifications{% if notification_count %}, {{ notification_count }} unread{% endif %}"
+               {% if request.endpoint == 'notifications' %}aria-current="page"{% endif %}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+                    <path d="M10 21h4"/>
+                </svg>
+                <span class="visually-hidden">Notifications</span>
+                <span class="notification-badge bottom-nav-badge"
+                      data-notification-badge{% if not notification_count %} hidden{% endif %}>{{ notification_count }}</span>
+            </a>
+            <a class="bottom-nav-link{% if request.endpoint in ['messages', 'message_thread'] %} is-active{% endif %}"
+               href="{{ url_for('messages') }}"
+               aria-label="Messages"{% if request.endpoint in ['messages', 'message_thread'] %} aria-current="page"{% endif %}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.5 8.5 0 0 1-4.2-1.1L3 21l2-5.3a8.5 8.5 0 0 1-1-4.2A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8z"/>
+                </svg>
+                <span class="visually-hidden">Messages</span>
+            </a>
+        </nav>
+        {% endif %}
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+            {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        <main>
+            {% block content %}
+            {% endblock %}
+        </main>
+        <footer>
+            <p>Copyright &copy; 2026 BabaFy.</p>
+        </footer>
+        <script src="{{ url_for('static', filename='flash.js') }}" defer></script>
+        <script src="{{ url_for('static', filename='mentions.js') }}" defer></script>
+        <script src="{{ url_for('static', filename='post-actions.js') }}" defer></script>
+        <script src="{{ url_for('static', filename='post-composer.js') }}" defer></script>
+        <script src="{{ url_for('static', filename='notifications.js') }}" defer></script>
+        <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
+    </body>
+</html>

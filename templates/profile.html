@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% from "_verified_badge.html" import verified_badge %}
+
+{% block title %}
+{{ user['name'] }} (@{{ user['username'] }})
+{% endblock %}
+
+{% block content %}
+<section class="profile-shell">
+    <header class="profile-header">
+        <div class="profile-cover" aria-hidden="true"></div>
+        <div class="profile-overview">
+            <a class="profile-avatar-link" href="{{ url_for('profile_picture', user_id=user['id']) }}">
+                <div class="profile-avatar">
+                    <img src="{{ url_for('static', filename=user['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                         alt="{{ user['name'] }}'s profile photo">
+                </div>
+            </a>
+            <div class="profile-header-actions">
+                {% if session.get('user_id') == user['id'] %}
+                <details class="profile-editor">
+                    <summary class="profile-edit-trigger">Edit profile</summary>
+                    <div class="profile-edit-panel">
+                        <form class="profile-photo-form" action="{{ url_for('upload_profile_photo') }}"
+                              method="POST" enctype="multipart/form-data">
+                            <label for="profile-photo">Profile photo</label>
+                            <input id="profile-photo" name="profile_photo" type="file"
+                                   accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" required>
+                            <small>PNG, JPG, JPEG, or WebP; maximum 30 MB.</small>
+                            <button class="button button-secondary" type="submit">Save photo</button>
+                        </form>
+                        <form class="profile-bio-form" action="{{ url_for('bio') }}" method="POST">
+                            <label for="profile-bio-input">Bio</label>
+                            <textarea id="profile-bio-input" name="bio" rows="3"
+                                      placeholder="Write a short bio...">{{ user['bio'] }}</textarea>
+                            <button class="button button-secondary" type="submit">Save bio</button>
+                        </form>
+                    </div>
+                </details>
+                {% elif session.get('user_id') %}
+                    <a class="profile-message-button"
+                       href="{{ url_for('message_thread', username=user['username']) }}">Message</a>
+                    {% if is_following %}
+                    <form class="profile-follow-form" action="{{ url_for('unfollow_user') }}" method="POST">
+                        <input type="hidden" name="target_user_id" value="{{ user['id'] }}">
+                        <button class="profile-follow-button is-following" type="submit">Following</button>
+                    </form>
+                    {% else %}
+                    <form class="profile-follow-form" action="{{ url_for('follow_user') }}" method="POST">
+                        <input type="hidden" name="target_user_id" value="{{ user['id'] }}">
+                        <button class="profile-follow-button" type="submit">Follow</button>
+                    </form>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+        <div class="profile-info">
+            <div class="profile-name-line">
+                <h1 class="profile-name">{{ user['name'] }}</h1>
+                {{ verified_badge(user['is_verified']) }}
+            </div>
+            <p class="profile-username">@{{ user['username'] }}</p>
+            <p class="profile-bio">{{ user['bio'] or 'No bio yet.' }}</p>
+            <p class="member-since">Joined {{ user['created_at'] }}</p>
+            <div class="profile-stats">
+                <a href="{{ url_for('following', user_id=user['id']) }}">
+                    <strong>{{ following_count }}</strong> Following
+                </a>
+                <a href="{{ url_for('followers', user_id=user['id']) }}">
+                    <strong>{{ follower_count }}</strong>
+                    {{ "Follower" if follower_count == 1 else "Followers" }}
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <section class="profile-posts" aria-label="{{ user['name'] }}'s posts">
+    <h2 class="wall-heading">Posts</h2>
+    <section class="post-list">
+    {% for post in posts %}
+        <article class="post-card" id="post-{{ post['id'] }}">
+            {% if post['reposted_by_username'] %}
+            <p class="repost-attribution">Reposted by @{{ post['reposted_by_username'] }}</p>
+            {% endif %}
+            <div class="avatar">
+                <img src="{{ url_for('static', filename=post['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                     alt="{{ post['username'] }}'s profile photo">
+            </div>
+            <div class="post-body">
+                <header class="post-header">
+                    <span class="post-author-line">
+                        <a class="post-author" href="{{ url_for('profile', username=post['username']) }}">@{{ post['username'] }}</a>
+                        {{ verified_badge(post['is_verified']) }}
+                    </span>
+                    <time>{{ post['created_at'] }}</time>
+                </header>
+                {% if post['content'] %}
+                <p class="post-content">{{ post['content'] }}</p>
+                {% endif %}
+                {% include "_post_media.html" %}
+                <div class="post-actions">
+                    <a class="social-action-button" href="#replies-{{ loop.index }}"
+                       aria-label="Replies ({{ post['reply_count'] }})">
+                        <svg class="social-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.5 8.5 0 0 1-4.2-1.1L3 21l2-5.3a8.5 8.5 0 0 1-1-4.2A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z"/>
+                        </svg>
+                        <span>{{ post['reply_count'] }}</span>
+                    </a>
+                    <form class="social-action-form" data-social-action="repost"
+                          action="{{ url_for('repost_post', post_id=post['id']) }}" method="POST">
+                        <button class="social-action-button{% if post['user_has_reposted'] %} is-active{% endif %}" type="submit"
+                                aria-label="{{ 'Unrepost' if post['user_has_reposted'] else 'Repost' }} ({{ post['repost_count'] }})"
+                                aria-pressed="{{ 'true' if post['user_has_reposted'] else 'false' }}">
+                            <svg class="social-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="m17 2 4 4-4 4"/>
+                                <path d="M3 11V9a3 3 0 0 1 3-3h15"/>
+                                <path d="m7 22-4-4 4-4"/>
+                                <path d="M3 18h15a3 3 0 0 0 3-3v-2"/>
+                            </svg>
+                            <span>{{ post['repost_count'] }}</span>
+                        </button>
+                        <span class="social-action-error" role="status" hidden></span>
+                    </form>
+                    <form class="social-action-form" data-social-action="like"
+                          action="{{ url_for('like_post', post_id=post['id']) }}" method="POST">
+                        <button class="social-action-button{% if post['user_has_liked'] %} is-active{% endif %}" type="submit"
+                                aria-label="{{ 'Unlike' if post['user_has_liked'] else 'Like' }} ({{ post['like_count'] }})"
+                                aria-pressed="{{ 'true' if post['user_has_liked'] else 'false' }}">
+                            <svg class="social-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z"/>
+                            </svg>
+                            <span>{{ post['like_count'] }}</span>
+                        </button>
+                        <span class="social-action-error" role="status" hidden></span>
+                    </form>
+                    {% if session.get('user_id') == post['user_id'] %}
+                    {% if post_is_editable(post['created_at']) %}
+                    <a class="text-button" href="{{ url_for('edit_post', post_id=post['id']) }}">Edit</a>
+                    {% endif %}
+                    <form action="{{ url_for('delete_post', post_id=post['id']) }}" method="POST"
+                          onsubmit="return confirm('Are you sure you want to delete this post?');">
+                        <button class="text-button danger" type="submit">Delete</button>
+                    </form>
+                    {% endif %}
+                </div>
+                <section class="post-replies" id="replies-{{ loop.index }}">
+                    <h3 class="replies-heading">Replies ({{ post['reply_count'] }})</h3>
+                    {% for reply in post['replies'] %}
+                    <article class="reply-item">
+                        <img class="reply-avatar"
+                             src="{{ url_for('static', filename=reply['avatar_path'] or 'uploads/avatars/image.png') }}"
+                             alt="">
+                        <div class="reply-body">
+                            <header class="reply-header">
+                                <span class="post-author-line">
+                                    <a href="{{ url_for('profile', username=reply['username']) }}">@{{ reply['username'] }}</a>
+                                    {{ verified_badge(reply['is_verified']) }}
+                                </span>
+                                <time>{{ reply['created_at'] }}</time>
+                            </header>
+                            <p class="reply-content">{{ reply['content'] }}</p>
+                        </div>
+                        {% if session.get('user_id') == reply['user_id'] %}
+                        <form class="reply-delete-form"
+                              action="{{ url_for('delete_reply', reply_id=reply['id']) }}" method="POST"
+                              onsubmit="return confirm('Are you sure you want to delete this reply?');">
+                            <button class="reply-delete-button" type="submit">Delete</button>
+                        </form>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+                    <form class="reply-form" action="{{ url_for('reply_to_post', post_id=post['id']) }}" method="POST">
+                        <input type="text" name="content" placeholder="Write a reply..." aria-label="Write a reply" required>
+                        <button type="submit">Reply</button>
+                    </form>
+                </section>
+            </div>
+        </article>
+    {% else %}
+        <div class="empty-state">
+            <h3>Nothing on the wall yet</h3>
+            <p>{{ user['name'] }} hasn't posted anything.</p>
+            {% if session.get('user_id') and session.get('user_id') == user['id'] %}
+                <p><a href="{{ url_for('post') }}">Create a new post</a></p>
+            {% endif %}
+        </div>
+    {% endfor %}
+    </section>
+    </section>
+</section>
+{% endblock %}

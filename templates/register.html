@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %} Register
+{% endblock %}
+{% block content %}
+<section class="form-shell auth-shell">
+    <p class="eyebrow">Join your campus</p>
+    <h1>Create account</h1>
+    <form action="{{url_for('register')}}" method="POST">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" placeholder="Your name" required>
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" placeholder="Choose a username" required>
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" placeholder="Create a password" required>
+        <label for="confirm_password">Confirm password</label>
+        <input type="password" id="confirm_password" name="confirm_password" placeholder="Repeat your password" required>
+        <button class="button button-primary" type="submit">Create account</button>
+    </form>
+    <p class="auth-switch">Already have an account? <a href="{{url_for('login')}}">Login here</a></p>
+</section>
+{% endblock %}

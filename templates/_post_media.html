@@ -1,0 +1,20 @@
+{% if post['media'] %}
+<div class="post-media-gallery{% if post['media']|length == 1 %} has-single-media{% endif %}"
+     role="group" aria-label="Media attached to post">
+    {% for media in post['media'] %}
+    <div class="post-media-item">
+        {% if media['media_type'] == 'video' %}
+        <video controls playsinline preload="metadata"
+               aria-label="Video attached to post">
+            <source src="{{ url_for('static', filename=media['media_path']) }}"
+                    type="{{ media['mime_type'] }}">
+            Your browser does not support this video.
+        </video>
+        {% else %}
+        <img src="{{ url_for('static', filename=media['media_path']) }}"
+             alt="Photo attached to post" loading="lazy">
+        {% endif %}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}

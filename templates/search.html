@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from "_verified_badge.html" import verified_badge %}
+{% block title %}
+Search
+{% endblock %}
+{% block content %}
+<section class="search-shell">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Find your people</p>
+            <h1>Search</h1>
+        </div>
+    </header>
+    <form class="search-form" action="{{ url_for('search') }}" role="search">
+        <label class="visually-hidden" for="search-query">Search people or posts</label>
+        <input id="search-query" type="search" name="q" value="{{ query }}"
+               placeholder="Search people or posts">
+        <button class="button button-primary" type="submit">Search</button>
+    </form>
+
+    {% if query %}
+    <p class="search-summary">Results for “{{ query }}”</p>
+    <section class="search-results" aria-labelledby="search-people-heading">
+        <h2 id="search-people-heading">People</h2>
+        <div class="search-people">
+            {% for user in users %}
+            <a class="search-person" href="{{ url_for('profile', username=user['username']) }}">
+                <span class="search-person-avatar" aria-hidden="true">{{ user['name'][:1] | upper }}</span>
+                <span>
+                    <span class="search-person-name">
+                        <strong>{{ user['name'] }}</strong>
+                        {{ verified_badge(user['is_verified']) }}
+                    </span>
+                    <span>@{{ user['username'] }}</span>
+                </span>
+            </a>
+            {% else %}
+            <p class="search-empty">No people found.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="search-results" aria-labelledby="search-posts-heading">
+        <h2 id="search-posts-heading">Posts</h2>
+        <section class="post-list">
+            {% for post in posts %}
+            <article class="post-card">
+                <div class="post-body">
+                    <span class="post-author-line">
+                        <a class="post-author" href="{{ url_for('profile', username=post['username']) }}">
+                            @{{ post['username'] }}
+                        </a>
+                        {{ verified_badge(post['is_verified']) }}
+                    </span>
+                    <time>{{ post['created_at'] }}</time>
+                    {% if post['content'] %}
+                    <p class="post-content">{{ post['content'] }}</p>
+                    {% endif %}
+                    {% include "_post_media.html" %}
+                </div>
+            </article>
+            {% else %}
+            <p class="search-empty">No matching posts found.</p>
+            {% endfor %}
+        </section>
+    </section>
+    {% else %}
+    <p class="search-prompt">Search by name, username, or words from a post.</p>
+    {% endif %}
+</section>
+{% endblock %}

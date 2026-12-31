@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications{% endblock %}
+
+{% block content %}
+<section class="notifications-shell">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Stay in the loop</p>
+            <h1>Notifications</h1>
+        </div>
+    </header>
+    {% if notifications %}
+    <ol class="notification-list notification-page-list" aria-label="Recent notifications">
+        {% for notification in notifications %}
+        <li class="notification-item{% if not notification['read'] %} is-unread{% endif %}">
+            <a href="{{ notification['url'] }}">
+                <img src="{{ url_for('static', filename=notification['actor_avatar']) }}" alt="">
+                <span>
+                    <strong>{{ notification['text'] }}</strong>
+                    <time>{{ notification['created_at'] }}</time>
+                </span>
+            </a>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <div class="empty-state">
+        <h2>You’re all caught up</h2>
+        <p>New activity from your campus will show up here.</p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
