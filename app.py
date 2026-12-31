@@ -1,8 +1,9 @@
-from flask import Flask, Response, abort, jsonify, render_template, url_for, request, redirect, flash, session, stream_with_context
+from flask import Flask, Response, abort, jsonify, render_template, send_from_directory, url_for, request, redirect, flash, session, stream_with_context
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import RequestEntityTooLarge
 import sqlite3
 import os
+import secrets
 import uuid
 import json
 import re
@@ -16,9 +17,32 @@ load_dotenv()
 
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "development-only-secret-key")
+IS_RENDER = os.environ.get("RENDER", "").lower() == "true"
+secret_key = os.environ.get("SECRET_KEY")
+if IS_RENDER and not secret_key:
+    raise RuntimeError("SECRET_KEY must be configured in the Render environment.")
+app.secret_key = secret_key or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=IS_RENDER
+)
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
-UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "avatars")
+
+def configured_path(environment_name, default_path):
+    configured_path = os.environ.get(environment_name)
+    if not configured_path:
+        return default_path
+    if os.path.isabs(configured_path):
+        return configured_path
+    return os.path.abspath(os.path.join(app.root_path, configured_path))
+
+DB_PATH = configured_path("DB_PATH", os.path.join(app.root_path, "baba.db"))
+AVATAR_UPLOAD_DIR = configured_path(
+    "AVATAR_UPLOAD_DIR",
+    os.path.join(app.root_path, "static", "uploads", "avatars")
+)
+UPLOAD_FOLDER = AVATAR_UPLOAD_DIR
 POST_UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads", "posts")
 DEFAULT_AVATAR = "uploads/avatars/image.png"
 POST_MEDIA_TYPES = {
@@ -35,6 +59,14 @@ POST_MEDIA_TYPES = {
 MAX_POST_MEDIA_FILES = 4
 MAX_POST_MEDIA_SIZE = 20 * 1024 * 1024
 
+if IS_RENDER:
+    app.logger.warning(
+        "Render local storage may be ephemeral. SQLite (%s), avatars (%s), and "
+        "post media (%s) need an external database, object storage such as "
+        "Cloudflare R2, and backups for durable production data.",
+        DB_PATH, AVATAR_UPLOAD_DIR, POST_UPLOAD_FOLDER
+    )
+
 def post_is_editable(created_at):
     created_at = datetime.fromisoformat(created_at)
     if created_at.tzinfo is None:
@@ -44,10 +76,19 @@ def post_is_editable(created_at):
 app.jinja_env.globals["post_is_editable"] = post_is_editable
 
 def get_db():
-    conn = sqlite3.connect('baba.db')
-    conn.execute("PRAGMA foreign_keys =ON;")
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn
+
+def avatar_url(path):
+    stored_path = (path or DEFAULT_AVATAR).replace("\\", "/")
+    filename = stored_path.rsplit("/", 1)[-1]
+    return url_for("avatar_file", filename=filename)
+
+app.jinja_env.globals["avatar_url"] = avatar_url
 
 def attach_replies(conn, post_rows):
     posts = attach_post_media(conn, post_rows)
@@ -194,6 +235,7 @@ def notification_context():
     }
 
 def create_table():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
     os.makedirs(POST_UPLOAD_FOLDER, exist_ok=True)
     conn = get_db()
@@ -204,7 +246,7 @@ def create_table():
     username TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL,
     profile_photo_path TEXT NOT NULL DEFAULT 'uploads/avatars/image.png',
-    bio TEXT NOT NULL, 
+    bio TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_verified INTEGER NOT NULL DEFAULT 0 CHECK (is_verified IN (0, 1)))""")
 
@@ -550,17 +592,21 @@ def register():
         conn =get_db()
         try:
             conn.execute("""
-            INSERT INTO users (name, username, password, profile_photo_path)
-            VALUES(?, ?, ?, ?)""",
-                         (name, username, hashed_password, DEFAULT_AVATAR))
+            INSERT INTO users (name, username, password, profile_photo_path, bio)
+            VALUES(?, ?, ?, ?, ?)""",
+                         (name, username, hashed_password, DEFAULT_AVATAR, ""))
 
             conn.commit()
 
             flash('Account created successfully!')
             return redirect (url_for('login'))
 
-        except sqlite3.IntegrityError:
-            flash("Username already exists!", 'error')
+        except sqlite3.IntegrityError as error:
+            if "UNIQUE constraint failed: users.username" in str(error):
+                flash("Username already exists!", 'error')
+            else:
+                app.logger.exception("Could not create account due to a database constraint.")
+                flash("Could not create account. Please try again.", "error")
             return redirect (url_for('register'))
 
         finally:
@@ -1277,6 +1323,18 @@ def mark_all_notifications_read():
     return jsonify({"unread_count": 0})
 
 
+@app.route("/uploads/avatars/<path:filename>")
+def avatar_file(filename):
+    upload_directory = AVATAR_UPLOAD_DIR
+    if (
+        filename == "image.png"
+        and not os.path.isfile(os.path.join(upload_directory, filename))
+    ):
+        upload_directory = os.path.join(
+            app.root_path, "static", "uploads", "avatars"
+        )
+    return send_from_directory(upload_directory, filename)
+
 @app.route("/profile/photo", methods=["POST"])
 def upload_profile_photo():
     if not session.get("user_id"):
@@ -1298,7 +1356,7 @@ def upload_profile_photo():
         return redirect(url_for("profile", username=session["username"]))
 
     filename = f"{uuid.uuid4().hex}.{extension}"
-    photo_path = os.path.join(UPLOAD_FOLDER, filename)
+    photo_path = os.path.join(AVATAR_UPLOAD_DIR, filename)
     photo.save(photo_path)
     relative_path = f"uploads/avatars/{filename}"
 
@@ -1510,4 +1568,8 @@ def logout():
 
 create_table()
 if __name__ == '__main__':
-    app.run(debug= True)
+    debug_enabled = (
+        not IS_RENDER
+        and os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    )
+    app.run(debug=debug_enabled)

@@ -5,7 +5,7 @@
 {% block content %}
 <section class="profile-picture-view">
     <img
-        src="{{ url_for('static', filename=user['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+        src="{{ avatar_url(user['profile_photo_path']) }}"
         alt="{{ user['username'] }}'s profile picture">
     <a class="button button-secondary"
        href="{{ url_for('profile', username=user['username']) }}">Back to profile</a>

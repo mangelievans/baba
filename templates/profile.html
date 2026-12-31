@@ -12,7 +12,7 @@
         <div class="profile-overview">
             <a class="profile-avatar-link" href="{{ url_for('profile_picture', user_id=user['id']) }}">
                 <div class="profile-avatar">
-                    <img src="{{ url_for('static', filename=user['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                    <img src="{{ avatar_url(user['profile_photo_path']) }}"
                          alt="{{ user['name'] }}'s profile photo">
                 </div>
             </a>
@@ -83,7 +83,7 @@
             <p class="repost-attribution">Reposted by @{{ post['reposted_by_username'] }}</p>
             {% endif %}
             <div class="avatar">
-                <img src="{{ url_for('static', filename=post['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                <img src="{{ avatar_url(post['profile_photo_path']) }}"
                      alt="{{ post['username'] }}'s profile photo">
             </div>
             <div class="post-body">
@@ -148,7 +148,7 @@
                     {% for reply in post['replies'] %}
                     <article class="reply-item">
                         <img class="reply-avatar"
-                             src="{{ url_for('static', filename=reply['avatar_path'] or 'uploads/avatars/image.png') }}"
+                             src="{{ avatar_url(reply['avatar_path']) }}"
                              alt="">
                         <div class="reply-body">
                             <header class="reply-header">

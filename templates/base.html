@@ -43,7 +43,7 @@
                 <div class="notification-widget"
                      data-events-url="{{ url_for('notification_events', after=notifications_latest_id) }}"
                      data-read-all-url="{{ url_for('mark_all_notifications_read') }}"
-                     data-static-url="{{ url_for('static', filename='') }}">
+                     data-avatar-url-template="{{ url_for('avatar_file', filename='__avatar__') }}">
                     <button class="notification-trigger" id="notification-trigger"
                             type="button" aria-label="Notifications, {{ notification_count }} unread"
                             aria-expanded="false" aria-controls="notification-panel">
@@ -67,7 +67,7 @@
                             <li class="notification-item{% if not notification['read'] %} is-unread{% endif %}"
                                 data-notification-id="{{ notification['id'] }}">
                                 <a href="{{ notification['url'] }}">
-                                    <img src="{{ url_for('static', filename=notification['actor_avatar']) }}"
+                                    <img src="{{ avatar_url(notification['actor_avatar']) }}"
                                          alt="">
                                     <span>
                                         <strong>{{ notification['text'] }}</strong>

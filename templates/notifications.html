@@ -15,7 +15,7 @@
         {% for notification in notifications %}
         <li class="notification-item{% if not notification['read'] %} is-unread{% endif %}">
             <a href="{{ notification['url'] }}">
-                <img src="{{ url_for('static', filename=notification['actor_avatar']) }}" alt="">
+                <img src="{{ avatar_url(notification['actor_avatar']) }}" alt="">
                 <span>
                     <strong>{{ notification['text'] }}</strong>
                     <time>{{ notification['created_at'] }}</time>

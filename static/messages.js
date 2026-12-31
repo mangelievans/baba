@@ -26,8 +26,12 @@
             const avatar = document.createElement("img");
             avatar.className = "message-avatar";
             avatar.alt = "";
-            const staticRoot = new URL(thread.dataset.staticUrl, window.location.origin);
-            avatar.src = new URL(message.sender_avatar || "uploads/avatars/image.png", staticRoot).href;
+            const avatarPath = (message.sender_avatar || "uploads/avatars/image.png")
+                .replace(/\\/g, "/");
+            const avatarName = avatarPath.split("/").pop();
+            const avatarUrl = thread.dataset.avatarUrlTemplate
+                .replace("__avatar__", encodeURIComponent(avatarName));
+            avatar.src = new URL(avatarUrl, window.location.origin).href;
             item.append(avatar);
         }
 

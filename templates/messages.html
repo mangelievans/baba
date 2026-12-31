@@ -17,7 +17,7 @@
         <a class="conversation-card"
            href="{{ url_for('message_thread', username=conversation['username']) }}">
             <img class="conversation-avatar"
-                 src="{{ url_for('static', filename=conversation['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+                 src="{{ avatar_url(conversation['profile_photo_path']) }}"
                  alt="">
             <span class="conversation-details">
                 <span class="conversation-name-line">

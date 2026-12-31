@@ -7,12 +7,12 @@
 <section class="message-thread"
          data-events-url="{{ url_for('message_events', username=recipient['username'], after=latest_message_id) }}"
          data-send-url="{{ url_for('send_message', username=recipient['username']) }}"
-         data-static-url="{{ url_for('static', filename='') }}"
+         data-avatar-url-template="{{ url_for('avatar_file', filename='__avatar__') }}"
          data-current-user-id="{{ current_user_id }}">
     <header class="message-thread-header">
         <a class="message-back-link" href="{{ url_for('messages') }}" aria-label="Back to messages">&larr;</a>
         <img class="conversation-avatar"
-             src="{{ url_for('static', filename=recipient['profile_photo_path'] or 'uploads/avatars/image.png') }}"
+             src="{{ avatar_url(recipient['profile_photo_path']) }}"
              alt="">
         <div>
             <h1 class="message-recipient-name">
@@ -29,7 +29,7 @@
             data-message-id="{{ message['id'] }}">
             {% if message['sender_id'] != current_user_id %}
             <img class="message-avatar"
-                 src="{{ url_for('static', filename=message['sender_avatar'] or 'uploads/avatars/image.png') }}"
+                 src="{{ avatar_url(message['sender_avatar']) }}"
                  alt="">
             {% endif %}
             <div class="message-bubble">

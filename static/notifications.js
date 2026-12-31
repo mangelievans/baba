@@ -38,8 +38,12 @@
         link.href = new URL(notification.url, window.location.origin).href;
         const avatar = document.createElement("img");
         avatar.alt = "";
-        const staticRoot = new URL(widget.dataset.staticUrl, window.location.origin);
-        avatar.src = new URL(notification.actor_avatar, staticRoot).href;
+        const avatarPath = (notification.actor_avatar || "uploads/avatars/image.png")
+            .replace(/\\/g, "/");
+        const avatarName = avatarPath.split("/").pop();
+        const avatarUrl = widget.dataset.avatarUrlTemplate
+            .replace("__avatar__", encodeURIComponent(avatarName));
+        avatar.src = new URL(avatarUrl, window.location.origin).href;
         const content = document.createElement("span");
         const text = document.createElement("strong");
         text.textContent = notification.text;
