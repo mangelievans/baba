@@ -6,6 +6,7 @@
 {% block content %}
 <section class="message-thread"
          data-events-url="{{ url_for('message_events', username=recipient['username'], after=latest_message_id) }}"
+         data-latest-message-id="{{ latest_message_id }}"
          data-send-url="{{ url_for('send_message', username=recipient['username']) }}"
          data-avatar-url-template="{{ url_for('avatar_file', filename='__avatar__') }}"
          data-current-user-id="{{ current_user_id }}">

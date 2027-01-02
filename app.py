@@ -1,13 +1,11 @@
-from flask import Flask, Response, abort, jsonify, render_template, send_from_directory, url_for, request, redirect, flash, session, stream_with_context
+from flask import Flask, Response, abort, jsonify, render_template, send_from_directory, url_for, request, redirect, flash, session
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import RequestEntityTooLarge
 import sqlite3
 import os
 import secrets
 import uuid
-import json
 import re
-import time
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
@@ -76,9 +74,8 @@ def post_is_editable(created_at):
 app.jinja_env.globals["post_is_editable"] = post_is_editable
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.execute("PRAGMA busy_timeout = 30000")
-    conn.execute("PRAGMA journal_mode = WAL")
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn
@@ -162,8 +159,16 @@ def notify_mentions(conn, content, actor_id, post_id, kind):
                 conn, mentioned_user['id'], actor_id, kind, post_id=post_id
             )
 
-def notification_rows(conn, recipient_id, limit):
-    return conn.execute("""
+def notification_rows(conn, recipient_id, limit, after_id=None):
+    after_clause = ""
+    order = "DESC"
+    parameters = [recipient_id]
+    if after_id is not None:
+        after_clause = "AND notifications.id > ?"
+        order = "ASC"
+        parameters.append(after_id)
+    parameters.append(limit)
+    return conn.execute(f"""
     SELECT notifications.id, notifications.kind, notifications.post_id,
            notifications.message_id, notifications.created_at,
            notifications.read_at,
@@ -175,9 +180,10 @@ def notification_rows(conn, recipient_id, limit):
     LEFT JOIN posts ON posts.id = notifications.post_id
     LEFT JOIN users AS post_owner ON post_owner.id = posts.user_id
     WHERE notifications.recipient_id = ?
-    ORDER BY notifications.id DESC
+    {after_clause}
+    ORDER BY notifications.id {order}
     LIMIT ?""",
-    (recipient_id, limit)).fetchall()
+    parameters).fetchall()
 
 def notification_payload(notification):
     descriptions = {
@@ -239,6 +245,7 @@ def create_table():
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
     os.makedirs(POST_UPLOAD_FOLDER, exist_ok=True)
     conn = get_db()
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("""
     CREATE TABLE IF NOT EXISTS users(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,6 +279,9 @@ def create_table():
     content TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id))""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS posts_user_created_id
+    ON posts(user_id, created_at DESC, id DESC)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS post_media (
@@ -301,6 +311,9 @@ def create_table():
     post_id INTEGER NOT NULL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, post_id))""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS likes_post_id
+    ON likes(post_id)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS replies(
@@ -311,6 +324,9 @@ def create_table():
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS replies_post_created_id
+    ON replies(post_id, created_at, id)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS reposts(
@@ -319,6 +335,9 @@ def create_table():
     post_id INTEGER NOT NULL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, post_id))""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS reposts_post_id
+    ON reposts(post_id)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS messages(
@@ -354,6 +373,9 @@ def create_table():
     conn.execute("""
     CREATE INDEX IF NOT EXISTS notifications_recipient_read_id
     ON notifications(recipient_id, read_at, id)""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS notifications_recipient_id
+    ON notifications(recipient_id, id)""")
 
     conn.execute("""
     UPDATE users SET profile_photo_path = ?
@@ -1146,6 +1168,8 @@ def message_events(username):
     current_user_id = session.get('user_id')
     if current_user_id is None:
         return jsonify({"error": "Authentication required."}), 401
+    if request.headers.get("Accept", "").startswith("text/event-stream"):
+        return Response(status=204)
 
     conn = get_db()
     recipient = conn.execute(
@@ -1158,114 +1182,54 @@ def message_events(username):
     if recipient['id'] == current_user_id:
         abort(400)
 
-    last_event_id = request.headers.get('Last-Event-ID')
-    if last_event_id is None:
-        last_event_id = request.args.get('after', '0')
     try:
-        after_id = max(0, int(last_event_id))
+        after_id = max(0, int(request.args.get('after', '0')))
     except ValueError:
         abort(400)
-    recipient_id = recipient['id']
-
-    @stream_with_context
-    def event_stream():
-        nonlocal after_id
-        last_heartbeat = time.monotonic()
-        while True:
-            conn = get_db()
-            new_messages = conn.execute("""
-            SELECT messages.id, messages.sender_id, messages.content, messages.created_at,
-                   users.username AS sender_username,
-                   users.is_verified AS sender_is_verified,
-                   users.profile_photo_path AS sender_avatar
-            FROM messages
-            JOIN users ON users.id = messages.sender_id
-            WHERE messages.id > ?
-              AND ((messages.sender_id = ? AND messages.recipient_id = ?)
-                OR (messages.sender_id = ? AND messages.recipient_id = ?))
-            ORDER BY messages.id ASC""",
-            (after_id, current_user_id, recipient_id, recipient_id, current_user_id)
-            ).fetchall()
-            conn.close()
-
-            for message in new_messages:
-                after_id = message['id']
-                data = json.dumps(dict(message), ensure_ascii=False)
-                yield f"id: {after_id}\nevent: message\ndata: {data}\n\n"
-
-            now = time.monotonic()
-            if now - last_heartbeat >= 15:
-                yield ": keep-alive\n\n"
-                last_heartbeat = now
-            time.sleep(0.5)
-
-    return Response(
-        event_stream(),
-        mimetype='text/event-stream',
-        headers={
-            'Cache-Control': 'no-cache',
-            'X-Accel-Buffering': 'no'
-        }
-    )
+    conn = get_db()
+    messages = conn.execute("""
+    SELECT messages.id, messages.sender_id, messages.content, messages.created_at,
+           users.username AS sender_username,
+           users.is_verified AS sender_is_verified,
+           users.profile_photo_path AS sender_avatar
+    FROM messages
+    JOIN users ON users.id = messages.sender_id
+    WHERE messages.id > ?
+      AND ((messages.sender_id = ? AND messages.recipient_id = ?)
+        OR (messages.sender_id = ? AND messages.recipient_id = ?))
+    ORDER BY messages.id ASC
+    LIMIT 100""",
+    (after_id, current_user_id, recipient['id'], recipient['id'], current_user_id)
+    ).fetchall()
+    conn.close()
+    return jsonify({"messages": [dict(message) for message in messages]})
 
 @app.route('/notifications/events')
 def notification_events():
     recipient_id = session.get('user_id')
     if recipient_id is None:
         return jsonify({"error": "Authentication required."}), 401
+    if request.headers.get("Accept", "").startswith("text/event-stream"):
+        return Response(status=204)
 
-    last_event_id = request.headers.get('Last-Event-ID')
-    if last_event_id is None:
-        last_event_id = request.args.get('after', '0')
     try:
-        after_id = max(0, int(last_event_id))
+        after_id = max(0, int(request.args.get('after', '0')))
     except ValueError:
         abort(400)
 
-    @stream_with_context
-    def event_stream():
-        nonlocal after_id
-        last_heartbeat = time.monotonic()
-        while True:
-            conn = get_db()
-            new_notifications = conn.execute("""
-            SELECT notifications.id, notifications.kind, notifications.post_id,
-                   notifications.message_id, notifications.created_at,
-                   notifications.read_at,
-                   actor.name AS actor_name, actor.username AS actor_username,
-                   actor.profile_photo_path AS actor_avatar,
-                   post_owner.username AS post_owner_username
-            FROM notifications
-            JOIN users AS actor ON actor.id = notifications.actor_id
-            LEFT JOIN posts ON posts.id = notifications.post_id
-            LEFT JOIN users AS post_owner ON post_owner.id = posts.user_id
-            WHERE notifications.recipient_id = ? AND notifications.id > ?
-            ORDER BY notifications.id ASC
-            LIMIT 100""",
-            (recipient_id, after_id)).fetchall()
-            conn.close()
-
-            for notification in new_notifications:
-                after_id = notification['id']
-                data = json.dumps(
-                    notification_payload(notification), ensure_ascii=False
-                )
-                yield f"id: {after_id}\nevent: notification\ndata: {data}\n\n"
-
-            now = time.monotonic()
-            if now - last_heartbeat >= 15:
-                yield ": keep-alive\n\n"
-                last_heartbeat = now
-            time.sleep(0.75)
-
-    return Response(
-        event_stream(),
-        mimetype='text/event-stream',
-        headers={
-            'Cache-Control': 'no-cache',
-            'X-Accel-Buffering': 'no'
-        }
-    )
+    conn = get_db()
+    notifications = notification_rows(conn, recipient_id, 100, after_id)
+    unread_count = conn.execute("""
+    SELECT COUNT(*) FROM notifications
+    WHERE recipient_id = ? AND read_at IS NULL""",
+    (recipient_id,)).fetchone()[0]
+    conn.close()
+    return jsonify({
+        "notifications": [
+            notification_payload(notification) for notification in notifications
+        ],
+        "unread_count": unread_count
+    })
 
 @app.route('/notifications/<int:notification_id>/open')
 def open_notification(notification_id):

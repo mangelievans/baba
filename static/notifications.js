@@ -12,6 +12,11 @@
     }
 
     let unreadCount = Number(badge.textContent) || 0;
+    let latestNotificationId = Number(widget.dataset.latestId) || 0;
+    let pollTimer = null;
+    let pollInProgress = false;
+    let stopped = false;
+    let pollFailed = false;
 
     const updateCount = () => {
         document.querySelectorAll(".notification-badge").forEach((countBadge) => {
@@ -101,14 +106,76 @@
         }
     });
 
-    if ("EventSource" in window) {
-        const events = new EventSource(widget.dataset.eventsUrl);
-        events.addEventListener("notification", (event) => {
-            try {
-                addNotification(JSON.parse(event.data));
-            } catch (parseError) {
-                console.error("Could not read incoming notification.", parseError);
+    const schedulePoll = (delay = 15000) => {
+        if (stopped) {
+            return;
+        }
+        window.clearTimeout(pollTimer);
+        pollTimer = window.setTimeout(pollNotifications, delay);
+    };
+
+    const pollNotifications = async () => {
+        if (stopped) {
+            return;
+        }
+        if (document.hidden) {
+            schedulePoll();
+            return;
+        }
+        if (pollInProgress) {
+            schedulePoll(1000);
+            return;
+        }
+
+        pollInProgress = true;
+        try {
+            const updatesUrl = new URL(widget.dataset.eventsUrl, window.location.origin);
+            updatesUrl.searchParams.set("after", String(latestNotificationId));
+            const response = await fetch(updatesUrl, {
+                headers: { Accept: "application/json" },
+                cache: "no-store"
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.error || "Notifications could not be refreshed.");
             }
-        });
-    }
+            for (const notification of result.notifications) {
+                addNotification(notification);
+                latestNotificationId = Math.max(
+                    latestNotificationId,
+                    Number(notification.id)
+                );
+            }
+            unreadCount = Number(result.unread_count) || 0;
+            updateCount();
+            if (error) {
+                error.hidden = true;
+            }
+            pollFailed = false;
+        } catch (pollError) {
+            if (error) {
+                error.textContent = pollError.message
+                    || "Notifications could not be refreshed. Try again later.";
+                error.hidden = false;
+            }
+            if (!pollFailed) {
+                console.error("Could not refresh notifications.", pollError);
+            }
+            pollFailed = true;
+        } finally {
+            pollInProgress = false;
+            schedulePoll();
+        }
+    };
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            schedulePoll(0);
+        }
+    });
+    window.addEventListener("pagehide", () => {
+        stopped = true;
+        window.clearTimeout(pollTimer);
+    });
+    pollNotifications();
 })();

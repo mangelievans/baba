@@ -52,25 +52,73 @@
     };
 
     list.scrollTop = list.scrollHeight;
-    if ("EventSource" in window) {
-        const events = new EventSource(thread.dataset.eventsUrl);
-        events.addEventListener("open", () => {
-            status.textContent = "Live";
-        });
-        events.addEventListener("message", (event) => {
-            try {
-                appendMessage(JSON.parse(event.data));
-            } catch (parseError) {
-                console.error("Could not read incoming message.", parseError);
-                status.textContent = "A message could not be displayed.";
+    let latestMessageId = Number(thread.dataset.latestMessageId) || 0;
+    let pollTimer = null;
+    let pollInProgress = false;
+    let stopped = false;
+    let pollFailed = false;
+
+    const schedulePoll = (delay = 5000) => {
+        if (stopped) {
+            return;
+        }
+        window.clearTimeout(pollTimer);
+        pollTimer = window.setTimeout(pollMessages, delay);
+    };
+
+    const pollMessages = async () => {
+        if (stopped) {
+            return;
+        }
+        if (document.hidden) {
+            schedulePoll(15000);
+            return;
+        }
+        if (pollInProgress) {
+            schedulePoll(1000);
+            return;
+        }
+
+        pollInProgress = true;
+        try {
+            const updatesUrl = new URL(thread.dataset.eventsUrl, window.location.origin);
+            updatesUrl.searchParams.set("after", String(latestMessageId));
+            const response = await fetch(updatesUrl, {
+                headers: { Accept: "application/json" },
+                cache: "no-store"
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.error || "Messages could not be refreshed.");
             }
-        });
-        events.addEventListener("error", () => {
+            for (const message of result.messages) {
+                appendMessage(message);
+                latestMessageId = Math.max(latestMessageId, Number(message.id));
+            }
+            status.textContent = "Live";
+            pollFailed = false;
+        } catch (pollError) {
             status.textContent = "Reconnecting to live messages…";
-        });
-    } else {
-        status.textContent = "Live messaging is not supported by this browser.";
-    }
+            if (!pollFailed) {
+                console.error("Could not refresh messages.", pollError);
+            }
+            pollFailed = true;
+        } finally {
+            pollInProgress = false;
+            schedulePoll();
+        }
+    };
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            schedulePoll(0);
+        }
+    });
+    window.addEventListener("pagehide", () => {
+        stopped = true;
+        window.clearTimeout(pollTimer);
+    });
+    pollMessages();
 
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -87,6 +135,7 @@
             if (!response.ok) {
                 throw new Error(result.error || "Message could not be sent.");
             }
+            appendMessage(result);
             input.value = "";
             input.focus();
         } catch (sendError) {

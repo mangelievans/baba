@@ -42,6 +42,7 @@
                 <a href="{{ url_for('messages') }}">Messages</a>
                 <div class="notification-widget"
                      data-events-url="{{ url_for('notification_events', after=notifications_latest_id) }}"
+                     data-latest-id="{{ notifications_latest_id }}"
                      data-read-all-url="{{ url_for('mark_all_notifications_read') }}"
                      data-avatar-url-template="{{ url_for('avatar_file', filename='__avatar__') }}">
                     <button class="notification-trigger" id="notification-trigger"
