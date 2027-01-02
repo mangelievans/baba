@@ -1,7 +1,8 @@
-{% if post['media'] %}
-<div class="post-media-gallery{% if post['media']|length == 1 %} has-single-media{% endif %}"
+{% set media_source = media_post|default(post) %}
+{% if media_source['media'] %}
+<div class="post-media-gallery{% if media_source['media']|length == 1 %} has-single-media{% endif %}"
      role="group" aria-label="Media attached to post">
-    {% for media in post['media'] %}
+    {% for media in media_source['media'] %}
     <div class="post-media-item">
         {% if media['media_type'] == 'video' %}
         <video controls playsinline preload="metadata"

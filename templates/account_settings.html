@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Account settings{% endblock %}
+
+{% block content %}
+<section class="form-shell account-settings">
+    <p class="eyebrow">Your account</p>
+    <h1>Settings</h1>
+    <form action="{{ url_for('account_settings') }}" method="POST">
+        <label for="account-name">Name</label>
+        <input id="account-name" name="name" type="text" maxlength="80"
+               value="{{ user['name'] }}" autocomplete="name" required>
+
+        <label for="account-username">Username</label>
+        <input id="account-username" name="username" type="text" maxlength="30"
+               pattern="[A-Za-z0-9_.-]{3,30}" value="{{ user['username'] }}"
+               autocomplete="username" aria-describedby="username-help" required>
+        <small id="username-help">3–30 characters: letters, numbers, dots, underscores, or hyphens.</small>
+
+        <button class="button button-primary" type="submit">Save changes</button>
+    </form>
+    <p class="account-settings-profile">
+        <a href="{{ url_for('profile', username=user['username']) }}">Back to your profile</a>
+    </p>
+</section>
+{% endblock %}

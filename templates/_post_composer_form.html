@@ -1,10 +1,14 @@
-<form class="post-compose-form" action="{{ url_for('create_post') }}"
+<form class="post-compose-form"
+      action="{{ composer_action|default(url_for('create_post')) }}"
       method="POST" enctype="multipart/form-data" data-post-composer>
+    {% if return_to is defined %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    {% endif %}
     <label class="visually-hidden" for="content">Write a post</label>
     <div class="mention-field">
         <textarea name="content" id="content"
                   placeholder="What would you like to share?"
-                  aria-describedby="post-compose-hint composer-status"></textarea>
+                  aria-describedby="post-compose-hint composer-status">{{ composer_content|default('') }}</textarea>
         <ul class="mention-suggestions" role="listbox" aria-label="Mention users" hidden></ul>
     </div>
     <p class="post-compose-hint" id="post-compose-hint">
@@ -75,9 +79,10 @@
                 </div>
             </div>
         </div>
-        <button class="post-submit-button" type="submit" aria-label="Post"
+        <button class="post-submit-button" type="submit"
+                aria-label="{{ submit_label|default('Post') }}"
                 data-post-submit>
-            <span class="post-submit-label">Post</span>
+            <span class="post-submit-label">{{ submit_label|default('Post') }}</span>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M12 5v14M5 12h14"></path>
             </svg>

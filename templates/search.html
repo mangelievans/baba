@@ -57,6 +57,10 @@ Search
                     <p class="post-content">{{ post['content'] }}</p>
                     {% endif %}
                     {% include "_post_media.html" %}
+                    {% if post['quoted_post'] %}
+                    {% set quoted_post = post['quoted_post'] %}
+                    {% include "_quoted_post.html" %}
+                    {% endif %}
                 </div>
             </article>
             {% else %}

@@ -1,0 +1,14 @@
+<article class="quoted-post-card">
+    <header class="quoted-post-header">
+        <a href="{{ url_for('profile', username=quoted_post['username']) }}#post-{{ quoted_post['id'] }}">
+            @{{ quoted_post['username'] }}
+        </a>
+        {{ verified_badge(quoted_post['is_verified']) }}
+        <time>{{ quoted_post['created_at'] }}</time>
+    </header>
+    {% if quoted_post['content'] %}
+    <p class="quoted-post-content">{{ quoted_post['content'] }}</p>
+    {% endif %}
+    {% set media_post = quoted_post %}
+    {% include "_post_media.html" %}
+</article>

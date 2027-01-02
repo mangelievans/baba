@@ -1300,6 +1300,12 @@ input:focus {
     background: var(--mint);
 }
 
+.reply-form-error:not([hidden]) {
+    margin: 6px 0 0;
+    color: var(--error-ink);
+    font-size: 12px;
+}
+
 .profile-header {
     border-radius: 0;
     border-top: 0;
@@ -2793,8 +2799,220 @@ textarea:focus-visible {
         gap: 0;
         padding: 0 10px;
     }
+}
 
+.mobile-menu-toggle,
+.mobile-menu-backdrop {
+    display: none;
+}
+
+.account-settings {
+    max-width: 520px;
+}
+
+.account-settings h1 {
+    margin-bottom: 24px;
+}
+
+.account-settings form small {
+    margin: -10px 0 18px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.account-settings-profile {
+    margin: 20px 0 0;
+    font-size: 14px;
+}
+
+.account-settings-profile a {
+    color: var(--navy);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+@media (max-width: 680px) {
+    body.mobile-menu-open {
+        overflow: hidden;
+    }
+
+    .is-authenticated .navbar .brand {
+        display: none;
+    }
+
+    .mobile-menu-toggle {
+        display: grid;
+        width: 48px;
+        height: 48px;
+        flex: 0 0 auto;
+        place-items: center;
+        border: 0;
+        border-radius: 8px;
+        padding: 8px;
+        color: var(--ink);
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .mobile-menu-toggle svg {
+        width: 32px;
+        height: 32px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.5;
+        stroke-linecap: round;
+    }
+
+    .mobile-menu-toggle:hover,
+    .mobile-menu-close:hover {
+        background: var(--surface-hover);
+    }
+
+    .mobile-menu-toggle:focus-visible,
+    .mobile-menu-close:focus-visible,
+    .mobile-account-link:focus-visible {
+        outline: 3px solid rgba(29, 155, 240, 0.55);
+        outline-offset: 2px;
+    }
+
+    .mobile-menu-backdrop {
+        position: fixed;
+        z-index: 50;
+        inset: 0;
+        display: flex;
+        align-items: stretch;
+        background: rgba(0, 0, 0, 0.48);
+    }
+
+    .mobile-menu-backdrop[hidden] {
+        display: none;
+    }
+
+    .mobile-account-menu {
+        display: flex;
+        width: min(330px, 86vw);
+        flex-direction: column;
+        gap: 4px;
+        padding: max(12px, env(safe-area-inset-top)) 16px 20px;
+        color: var(--ink);
+        background: var(--paper);
+        box-shadow: 12px 0 36px rgba(0, 0, 0, 0.18);
+    }
+
+    .mobile-account-menu-header {
+        display: flex;
+        min-height: 56px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+        font-size: 18px;
+    }
+
+    .mobile-menu-close {
+        display: grid;
+        width: 40px;
+        height: 40px;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        color: var(--ink);
+        background: transparent;
+        font-size: 30px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .mobile-account-link {
+        display: flex;
+        min-height: 52px;
+        align-items: center;
+        gap: 16px;
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 12px;
+        color: var(--ink);
+        background: transparent;
+        font-size: 16px;
+        font-weight: 700;
+        text-align: left;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .mobile-account-link:hover {
+        background: var(--surface-hover);
+    }
+
+    .mobile-account-link svg {
+        width: 24px;
+        height: 24px;
+        flex: 0 0 auto;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .mobile-account-logout {
+        margin-top: auto;
+        color: var(--error-ink);
+    }
+}
+
+@media (max-width: 380px) {
     .theme-toggle-label {
         display: none;
     }
+}
+
+.quoted-post-card {
+    min-width: 0;
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper);
+}
+
+.quoted-post-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.quoted-post-header a {
+    color: var(--ink);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.quoted-post-header a:hover {
+    color: var(--navy);
+}
+
+.quoted-post-header time {
+    margin-left: auto;
+}
+
+.quoted-post-content {
+    margin: 8px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.quoted-post-card .post-media-gallery {
+    margin-top: 8px;
+}
+
+.quote-compose-shell .composer {
+    margin-bottom: 14px;
+}
+
+.quote-preview-section .quoted-post-card {
+    margin-top: 0;
 }

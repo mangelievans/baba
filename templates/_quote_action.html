@@ -1,0 +1,10 @@
+<a class="social-action-button quote-action-button"
+   href="{{ url_for('quote_post', post_id=post['id']) }}"
+   aria-label="Quote ({{ post['quote_count'] }})">
+    <svg class="social-action-icon" viewBox="0 0 24 24"
+         aria-hidden="true" focusable="false">
+        <path d="M4 5h16v13H9l-5 3V5Z"/>
+        <path d="M8 9h2m4 0h2M8 13h2m4 0h2"/>
+    </svg>
+    <span>{{ post['quote_count'] }}</span>
+</a>

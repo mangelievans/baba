@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_verified_badge.html" import verified_badge %}
+
+{% block title %}Quote @{{ quoted_post['username'] }}{% endblock %}
+
+{% block content %}
+<section class="feed-shell quote-compose-shell">
+    <header class="page-heading">
+        <div>
+            <p class="eyebrow">Add your perspective</p>
+            <h1>Quote post</h1>
+        </div>
+    </header>
+    <section class="composer" aria-label="Write a quote post">
+        <div class="avatar">
+            <img src="{{ avatar_url(current_user_photo) }}" alt="Your profile photo">
+        </div>
+        {% include "_post_composer_form.html" %}
+    </section>
+    <section class="quote-preview-section" aria-label="Post being quoted">
+        {% include "_quoted_post.html" %}
+    </section>
+</section>
+{% endblock %}

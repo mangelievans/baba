@@ -7,6 +7,7 @@ import secrets
 import uuid
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit, urlunsplit
 from dotenv import load_dotenv
 
 
@@ -137,6 +138,36 @@ def attach_post_media(conn, post_rows):
         post["media"] = media_by_post[post["id"]]
     return posts
 
+def attach_quoted_posts(conn, post_rows):
+    posts = [dict(post) for post in post_rows]
+    quoted_post_ids = list(dict.fromkeys(
+        post["quoted_post_id"] for post in posts
+        if post.get("quoted_post_id") is not None
+    ))
+    quoted_by_id = {}
+
+    for start in range(0, len(quoted_post_ids), 900):
+        id_batch = quoted_post_ids[start:start + 900]
+        placeholders = ", ".join("?" for _ in id_batch)
+        quoted_rows = conn.execute(
+            f"""SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+                       users.name, users.username, users.is_verified,
+                       users.profile_photo_path
+                FROM posts
+                JOIN users ON users.id = posts.user_id
+                WHERE posts.id IN ({placeholders})""",
+            id_batch
+        ).fetchall()
+        quoted_by_id.update({
+            row["id"]: dict(row) for row in quoted_rows
+        })
+
+    quoted_posts = attach_post_media(conn, list(quoted_by_id.values()))
+    quoted_by_id = {post["id"]: post for post in quoted_posts}
+    for post in posts:
+        post["quoted_post"] = quoted_by_id.get(post.get("quoted_post_id"))
+    return posts
+
 def create_notification(conn, recipient_id, actor_id, kind, post_id=None, message_id=None):
     if recipient_id == actor_id:
         return
@@ -192,7 +223,8 @@ def notification_payload(notification):
         "mention_post": "mentioned you in a post",
         "mention_reply": "mentioned you in a reply",
         "like": "liked your post",
-        "repost": "reposted your post"
+        "repost": "reposted your post",
+        "quote": "quoted your post"
     }
     return {
         "id": notification["id"],
@@ -279,10 +311,21 @@ def create_table():
     user_id INTEGER NOT NULL,
     content TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    quoted_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
     FOREIGN KEY (user_id) REFERENCES users(id))""")
+    post_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(posts)")
+    }
+    if "quoted_post_id" not in post_columns:
+        conn.execute("""
+        ALTER TABLE posts
+        ADD COLUMN quoted_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL""")
     conn.execute("""
     CREATE INDEX IF NOT EXISTS posts_user_created_id
     ON posts(user_id, created_at DESC, id DESC)""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS posts_quoted_post_id
+    ON posts(quoted_post_id)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS post_media (
@@ -394,6 +437,7 @@ def home():
     current_user_id = session.get("user_id")
     posts = conn.execute(
         """SELECT feed.id, feed.user_id, feed.content, feed.created_at,
+                  feed.quoted_post_id, feed.quote_count,
                   feed.username, feed.is_verified, feed.profile_photo_path,
                   feed.reposted_by_username, feed.reposted_at,
                   feed.like_count, feed.repost_count,
@@ -401,6 +445,7 @@ def home():
                   feed.reply_count
            FROM (
                SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+                      posts.quoted_post_id,
                       users.username, users.is_verified, users.profile_photo_path,
                       NULL AS reposted_by_username,
                       NULL AS reposted_at,
@@ -410,6 +455,8 @@ def home():
                        WHERE reposts.post_id = posts.id) AS repost_count,
                       (SELECT COUNT(*) FROM replies
                        WHERE replies.post_id = posts.id) AS reply_count,
+                      (SELECT COUNT(*) FROM posts AS quotes
+                       WHERE quotes.quoted_post_id = posts.id) AS quote_count,
                       EXISTS (
                           SELECT 1 FROM likes
                           WHERE likes.post_id = posts.id
@@ -426,6 +473,7 @@ def home():
                UNION ALL
 
                SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+                      posts.quoted_post_id,
                       author.username, author.is_verified, author.profile_photo_path,
                       reposter.username AS reposted_by_username,
                       reposts.created_at AS reposted_at,
@@ -435,6 +483,8 @@ def home():
                        WHERE reposts.post_id = posts.id) AS repost_count,
                       (SELECT COUNT(*) FROM replies
                        WHERE replies.post_id = posts.id) AS reply_count,
+                      (SELECT COUNT(*) FROM posts AS quotes
+                       WHERE quotes.quoted_post_id = posts.id) AS quote_count,
                       EXISTS (
                           SELECT 1 FROM likes
                           WHERE likes.post_id = posts.id
@@ -454,7 +504,7 @@ def home():
            ORDER BY feed.feed_created_at DESC, feed.reposted_at DESC, feed.id DESC""",
         (current_user_id, current_user_id, current_user_id, current_user_id)
     ).fetchall()
-    posts = attach_replies(conn, posts)
+    posts = attach_quoted_posts(conn, attach_replies(conn, posts))
     current_user = None
     if session.get("user_id"):
         current_user = conn.execute(
@@ -531,7 +581,12 @@ def validate_post_media_uploads(media_files):
 
     return validated
 
-def publish_post(user_id):
+def publish_post(
+    user_id,
+    quoted_post_id=None,
+    quoted_post_owner_id=None,
+    success_url=None
+):
     content = request.form.get("content", "").strip()
     try:
         media_uploads = validate_post_media_uploads(
@@ -539,11 +594,11 @@ def publish_post(user_id):
         )
     except ValueError as error:
         flash(str(error), "error")
-        return redirect(url_for("home"))
+        return redirect(success_url or url_for("home"))
 
-    if not content and not media_uploads:
+    if not content and not media_uploads and quoted_post_id is None:
         flash("Write something or attach a photo or video before posting.", "error")
-        return redirect(url_for("home"))
+        return redirect(success_url or url_for("home"))
 
     saved_files = []
     conn = None
@@ -557,10 +612,10 @@ def publish_post(user_id):
             media.save(destination)
 
         conn = get_db()
-        result = conn.execute(
-            "INSERT INTO posts (user_id, content) VALUES (?, ?)",
-            (user_id, content)
-        )
+        result = conn.execute("""
+        INSERT INTO posts (user_id, content, quoted_post_id)
+        VALUES (?, ?, ?)""",
+        (user_id, content, quoted_post_id))
         post_id = result.lastrowid
         conn.executemany("""
         INSERT INTO post_media (post_id, media_path, media_type, mime_type)
@@ -570,6 +625,11 @@ def publish_post(user_id):
             for _, relative_path, media_type, mime_type in saved_files
         ])
         notify_mentions(conn, content, user_id, post_id, "mention_post")
+        if quoted_post_id is not None:
+            create_notification(
+                conn, quoted_post_owner_id, user_id, "quote",
+                post_id=quoted_post_id
+            )
         conn.commit()
     except Exception:
         if conn is not None:
@@ -587,7 +647,7 @@ def publish_post(user_id):
             conn.close()
 
     flash("Post published successfully!", "success")
-    return redirect(url_for("home"))
+    return redirect(success_url or url_for("home"))
 
 
 @app.errorhandler(RequestEntityTooLarge)
@@ -671,12 +731,20 @@ def create_post():
 
 @app.route('/post/<int:post_id>/reply', methods=["POST"])
 def reply_to_post(post_id):
+    json_response = wants_json_response()
     if 'user_id' not in session:
+        if json_response:
+            return jsonify({
+                "error": "Authentication required.",
+                "login_url": url_for("login")
+            }), 401
         flash("Please log in to reply.", "error")
         return redirect(url_for('login'))
 
     content = request.form.get('content', '').strip()
     if not content:
+        if json_response:
+            return jsonify({"error": "Reply cannot be empty."}), 400
         flash("Reply cannot be empty.", "error")
         return redirect(request.referrer or url_for('home'))
 
@@ -687,18 +755,37 @@ def reply_to_post(post_id):
     ).fetchone()
     if post is None:
         conn.close()
+        if json_response:
+            return jsonify({"error": "Post not found."}), 404
         flash("Post not found.", "error")
         return redirect(request.referrer or url_for('home'))
 
-    conn.execute(
+    result = conn.execute(
         "INSERT INTO replies (post_id, user_id, content) VALUES (?, ?, ?)",
         (post_id, session['user_id'], content)
     )
     notify_mentions(
         conn, content, session['user_id'], post_id, "mention_reply"
     )
+    if json_response:
+        reply = conn.execute("""
+        SELECT replies.id, replies.user_id, replies.content, replies.created_at,
+               users.username, users.is_verified, users.profile_photo_path
+        FROM replies
+        JOIN users ON users.id = replies.user_id
+        WHERE replies.id = ?""",
+        (result.lastrowid,)).fetchone()
+        reply_count = conn.execute(
+            "SELECT COUNT(*) FROM replies WHERE post_id = ?",
+            (post_id,)
+        ).fetchone()[0]
     conn.commit()
     conn.close()
+    if json_response:
+        return jsonify({
+            "reply": dict(reply),
+            "reply_count": reply_count
+        }), 201
     return redirect(request.referrer or url_for('home'))
 
 @app.route('/reply/<int:reply_id>/delete', methods=["POST"])
@@ -745,6 +832,21 @@ def social_action_state(conn, post_id, user_id):
 
 def wants_json_response():
     return "application/json" in request.headers.get("Accept", "")
+
+def safe_internal_return_url(candidate, fallback):
+    if not candidate:
+        return fallback
+    parsed = urlsplit(candidate)
+    if parsed.scheme or parsed.netloc:
+        if parsed.scheme not in {"http", "https"} or parsed.netloc != request.host:
+            return fallback
+    if (
+        not parsed.path.startswith("/")
+        or parsed.path.startswith("//")
+        or "\\" in parsed.path
+    ):
+        return fallback
+    return urlunsplit(("", "", parsed.path or "/", parsed.query, parsed.fragment))
 
 @app.route('/post/<int:post_id>/like', methods=["POST"])
 def like_post(post_id):
@@ -840,6 +942,66 @@ def repost_post(post_id):
     if wants_json_response():
         return jsonify(state)
     return redirect(request.referrer or url_for('home'))
+
+@app.route("/post/<int:post_id>/quote", methods=["GET", "POST"])
+def quote_post(post_id):
+    user_id = session.get("user_id")
+    if user_id is None:
+        return redirect(url_for("login"))
+
+    conn = get_db()
+    quoted_post = conn.execute("""
+    SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+           users.name, users.username, users.is_verified,
+           users.profile_photo_path
+    FROM posts
+    JOIN users ON users.id = posts.user_id
+    WHERE posts.id = ?""",
+    (post_id,)).fetchone()
+    if quoted_post is None:
+        conn.close()
+        flash("That post is no longer available to quote.", "error")
+        return redirect(url_for("home"))
+
+    if request.method == "POST":
+        return_to = safe_internal_return_url(
+            request.form.get("return_to"),
+            url_for(
+                "profile",
+                username=quoted_post["username"],
+                _anchor="post-{}".format(post_id)
+            )
+        )
+        conn.close()
+        return publish_post(
+            user_id,
+            quoted_post_id=post_id,
+            quoted_post_owner_id=quoted_post["user_id"],
+            success_url=return_to
+        )
+
+    quoted_post = attach_post_media(conn, [quoted_post])[0]
+    current_user = conn.execute(
+        "SELECT profile_photo_path FROM users WHERE id = ?",
+        (user_id,)
+    ).fetchone()
+    return_to = safe_internal_return_url(
+        request.referrer,
+        url_for(
+            "profile",
+            username=quoted_post["username"],
+            _anchor="post-{}".format(post_id)
+        )
+    )
+    conn.close()
+    return render_template(
+        "quote_post.html",
+        quoted_post=quoted_post,
+        current_user_photo=current_user["profile_photo_path"],
+        return_to=return_to,
+        composer_action=url_for("quote_post", post_id=post_id),
+        submit_label="Post quote"
+    )
 
 @app.route('/newpost', methods = ["GET", "POST"])
 def post():
@@ -962,6 +1124,7 @@ def profile(username):
     current_user_id = session.get('user_id')
     posts = conn.execute("""
     SELECT feed.id, feed.user_id, feed.content, feed.created_at,
+           feed.quoted_post_id, feed.quote_count,
            feed.username, feed.is_verified, feed.profile_photo_path,
            feed.reposted_by_username, feed.reposted_at,
            feed.like_count, feed.repost_count,
@@ -969,6 +1132,7 @@ def profile(username):
            feed.reply_count
     FROM (
         SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+               posts.quoted_post_id,
                author.username, author.is_verified, author.profile_photo_path,
                NULL AS reposted_by_username,
                NULL AS reposted_at,
@@ -978,6 +1142,8 @@ def profile(username):
                 WHERE reposts.post_id = posts.id) AS repost_count,
                (SELECT COUNT(*) FROM replies
                 WHERE replies.post_id = posts.id) AS reply_count,
+               (SELECT COUNT(*) FROM posts AS quotes
+                WHERE quotes.quoted_post_id = posts.id) AS quote_count,
                EXISTS (
                    SELECT 1 FROM likes
                    WHERE likes.post_id = posts.id
@@ -996,6 +1162,7 @@ def profile(username):
         UNION ALL
 
         SELECT posts.id, posts.user_id, posts.content, posts.created_at,
+               posts.quoted_post_id,
                author.username, author.is_verified, author.profile_photo_path,
                reposter.username AS reposted_by_username,
                reposts.created_at AS reposted_at,
@@ -1005,6 +1172,8 @@ def profile(username):
                 WHERE reposts.post_id = posts.id) AS repost_count,
                (SELECT COUNT(*) FROM replies
                 WHERE replies.post_id = posts.id) AS reply_count,
+               (SELECT COUNT(*) FROM posts AS quotes
+                WHERE quotes.quoted_post_id = posts.id) AS quote_count,
                EXISTS (
                    SELECT 1 FROM likes
                    WHERE likes.post_id = posts.id
@@ -1027,7 +1196,7 @@ def profile(username):
         current_user_id, current_user_id, user['id'],
         current_user_id, current_user_id, user['id']
     )).fetchall()
-    posts = attach_replies(conn, posts)
+    posts = attach_quoted_posts(conn, attach_replies(conn, posts))
     conn.close()
 
     return render_template('profile.html', user = user, posts = posts, is_following=is_following, follower_count=follower_count, following_count=following_count)
@@ -1442,11 +1611,12 @@ def search():
 
         posts = conn.execute("""
         SELECT posts.id, posts.user_id, posts.created_at, posts.content,
+               posts.quoted_post_id,
                users.username, users.name, users.is_verified FROM posts
         JOIN users ON posts.user_id = users.id WHERE posts.content LIKE ? OR
         users.name LIKE ? OR users.username LIKE ? ORDER BY posts.id DESC""", (pattern, pattern, pattern)).fetchall()
 
-        posts = attach_post_media(conn, posts)
+        posts = attach_quoted_posts(conn, attach_post_media(conn, posts))
         conn.close()
 
     return render_template('search.html', query=query, users = users, posts = posts)
@@ -1496,6 +1666,71 @@ def bio():
         flash("Your account could not be found. Please log in again.", "error")
         return redirect(url_for('login'))
     return render_template('bio.html', bio=user['bio'])
+
+@app.route("/settings", methods=["GET", "POST"])
+def account_settings():
+    current_user_id = session.get("user_id")
+    if current_user_id is None:
+        return redirect(url_for("login"))
+
+    conn = get_db()
+    user = conn.execute(
+        "SELECT name, username FROM users WHERE id = ?",
+        (current_user_id,)
+    ).fetchone()
+    if user is None:
+        conn.close()
+        session.clear()
+        flash("Your account could not be found. Please log in again.", "error")
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        username = request.form.get("username", "").strip()
+        if not name or len(name) > 80:
+            conn.close()
+            flash("Name must be between 1 and 80 characters.", "error")
+            return redirect(url_for("account_settings"))
+        if len(username) > 30 or (
+            username != user["username"]
+            and not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", username)
+        ):
+            conn.close()
+            flash(
+                "Username must be 3–30 characters using letters, numbers, dots, underscores, or hyphens.",
+                "error"
+            )
+            return redirect(url_for("account_settings"))
+
+        duplicate = conn.execute("""
+        SELECT 1 FROM users
+        WHERE username = ? COLLATE NOCASE AND id != ?""",
+        (username, current_user_id)).fetchone()
+        if duplicate is not None:
+            conn.close()
+            flash("That username is already in use.", "error")
+            return redirect(url_for("account_settings"))
+
+        try:
+            conn.execute(
+                "UPDATE users SET name = ?, username = ? WHERE id = ?",
+                (name, username, current_user_id)
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            conn.close()
+            app.logger.exception("Could not update account settings.")
+            flash("Could not update your account. Please try again.", "error")
+            return redirect(url_for("account_settings"))
+
+        conn.close()
+        session["username"] = username
+        flash("Account settings updated.", "success")
+        return redirect(url_for("profile", username=username))
+
+    conn.close()
+    return render_template("account_settings.html", user=user)
 
 @app.route('/followers/<int:user_id>')
 def followers(user_id):

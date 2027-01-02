@@ -98,6 +98,10 @@
                 <p class="post-content">{{ post['content'] }}</p>
                 {% endif %}
                 {% include "_post_media.html" %}
+                {% if post['quoted_post'] %}
+                {% set quoted_post = post['quoted_post'] %}
+                {% include "_quoted_post.html" %}
+                {% endif %}
                 <div class="post-actions">
                     <a class="social-action-button" href="#replies-{{ loop.index }}"
                        aria-label="Replies ({{ post['reply_count'] }})">
@@ -121,6 +125,7 @@
                         </button>
                         <span class="social-action-error" role="status" hidden></span>
                     </form>
+                    {% include "_quote_action.html" %}
                     <form class="social-action-form" data-social-action="like"
                           action="{{ url_for('like_post', post_id=post['id']) }}" method="POST">
                         <button class="social-action-button{% if post['user_has_liked'] %} is-active{% endif %}" type="submit"
@@ -169,10 +174,14 @@
                         {% endif %}
                     </article>
                     {% endfor %}
-                    <form class="reply-form" action="{{ url_for('reply_to_post', post_id=post['id']) }}" method="POST">
+                    <form class="reply-form" action="{{ url_for('reply_to_post', post_id=post['id']) }}"
+                          method="POST"
+                          data-profile-url-template="{{ url_for('profile', username='__username__') }}"
+                          data-avatar-url-template="{{ url_for('avatar_file', filename='__avatar__') }}">
                         <input type="text" name="content" placeholder="Write a reply..." aria-label="Write a reply" required>
                         <button type="submit">Reply</button>
                     </form>
+                    <p class="reply-form-error" role="alert" hidden></p>
                 </section>
             </div>
         </article>
