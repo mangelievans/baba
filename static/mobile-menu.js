@@ -5,9 +5,49 @@
     const closeButton = document.querySelector("#mobile-menu-close");
     const themeAction = document.querySelector("#mobile-theme-action");
     const themeToggle = document.querySelector("#theme-toggle");
+    const bottomNav = document.querySelector(".bottom-nav");
 
     if (!toggle || !backdrop || !menu || !closeButton) {
         return;
+    }
+
+    const mobileViewport = window.matchMedia("(max-width: 680px)");
+    let lastScrollY = window.scrollY;
+    let scrollUpdatePending = false;
+
+    const updateBottomNav = () => {
+        scrollUpdatePending = false;
+        const currentScrollY = window.scrollY;
+
+        if (!bottomNav) {
+            lastScrollY = currentScrollY;
+            return;
+        }
+
+        if (!mobileViewport.matches || !backdrop.hidden ||
+                currentScrollY <= 0 || currentScrollY < lastScrollY) {
+            bottomNav.classList.remove("is-hidden");
+        } else if (currentScrollY > lastScrollY) {
+            bottomNav.classList.add("is-hidden");
+        }
+        lastScrollY = currentScrollY;
+    };
+
+    if (bottomNav) {
+        window.addEventListener("scroll", () => {
+            if (scrollUpdatePending) {
+                return;
+            }
+            scrollUpdatePending = true;
+            window.requestAnimationFrame(updateBottomNav);
+        }, { passive: true });
+
+        window.addEventListener("resize", () => {
+            lastScrollY = window.scrollY;
+            if (!mobileViewport.matches) {
+                bottomNav.classList.remove("is-hidden");
+            }
+        });
     }
 
     const closeMenu = (restoreFocus = true) => {
@@ -23,6 +63,7 @@
 
     const openMenu = () => {
         backdrop.hidden = false;
+        bottomNav?.classList.remove("is-hidden");
         menu.setAttribute("aria-hidden", "false");
         toggle.setAttribute("aria-expanded", "true");
         toggle.setAttribute("aria-label", "Close account menu");

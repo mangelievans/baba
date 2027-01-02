@@ -2560,6 +2560,7 @@ textarea:focus-visible {
     background: var(--dock-bg);
     box-shadow: var(--dock-shadow);
     backdrop-filter: blur(16px);
+    transition: transform 180ms ease, opacity 180ms ease;
 }
 
 .bottom-nav-link {
@@ -2721,6 +2722,15 @@ textarea:focus-visible {
         display: flex;
     }
 
+    .bottom-nav.is-hidden {
+        transform: translate(50%, calc(100% + 24px));
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: transform 180ms ease, opacity 180ms ease,
+            visibility 0s linear 180ms;
+    }
+
     .is-authenticated main {
         padding-bottom: 112px;
     }
@@ -2877,7 +2887,7 @@ textarea:focus-visible {
 
     .mobile-menu-backdrop {
         position: fixed;
-        z-index: 50;
+        z-index: 60;
         inset: 0;
         display: flex;
         align-items: stretch;

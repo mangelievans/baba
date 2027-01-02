@@ -205,11 +205,14 @@
             </a>
             <a class="bottom-nav-link{% if request.endpoint in ['messages', 'message_thread'] %} is-active{% endif %}"
                href="{{ url_for('messages') }}"
-               aria-label="Messages"{% if request.endpoint in ['messages', 'message_thread'] %} aria-current="page"{% endif %}>
+               aria-label="Messages{% if unread_message_count %}, {{ unread_message_count }} unread{% endif %}"
+               {% if request.endpoint in ['messages', 'message_thread'] %}aria-current="page"{% endif %}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.5 8.5 0 0 1-4.2-1.1L3 21l2-5.3a8.5 8.5 0 0 1-1-4.2A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8z"/>
                 </svg>
                 <span class="visually-hidden">Messages</span>
+                <span class="notification-badge bottom-nav-badge" id="message-badge"
+                      {% if not unread_message_count %}hidden{% endif %}>{{ unread_message_count }}</span>
             </a>
         </nav>
         {% endif %}

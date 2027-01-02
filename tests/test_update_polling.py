@@ -59,12 +59,88 @@ class UpdatePollingTests(unittest.TestCase):
             [item["id"] for item in response.get_json()["messages"]],
             [message.lastrowid],
         )
+        self.assertEqual(response.get_json()["unread_message_count"], 0)
+        conn = app_module.get_db()
+        self.assertIsNotNone(
+            conn.execute(
+                "SELECT read_at FROM messages WHERE id = ?",
+                (message.lastrowid,),
+            ).fetchone()["read_at"]
+        )
+        conn.close()
 
         next_response = self.client.get(
             f"/messages/second_user/events?after={message.lastrowid}",
             headers={"Accept": "application/json"},
         )
         self.assertEqual(next_response.get_json()["messages"], [])
+
+    def test_unread_message_badge_counts_received_messages_until_thread_opened(self):
+        conn = app_module.get_db()
+        conn.execute("""
+        INSERT INTO messages (sender_id, recipient_id, content)
+        VALUES (?, ?, ?)""",
+        (self.other_user_id, self.user_id, "First incoming message"))
+        conn.execute("""
+        INSERT INTO messages (sender_id, recipient_id, content)
+        VALUES (?, ?, ?)""",
+        (self.other_user_id, self.user_id, "Second incoming message"))
+        conn.execute("""
+        INSERT INTO messages (sender_id, recipient_id, content)
+        VALUES (?, ?, ?)""",
+        (self.user_id, self.other_user_id, "Outgoing message"))
+        conn.commit()
+        conn.close()
+
+        home_response = self.client.get("/")
+        self.assertEqual(home_response.status_code, 200)
+        home_html = home_response.get_data(as_text=True)
+        self.assertRegex(home_html, r'id="message-badge"[^>]*>2</span>')
+        self.assertIn('aria-label="Messages, 2 unread"', home_html)
+
+        thread_response = self.client.get("/messages/second_user")
+        self.assertEqual(thread_response.status_code, 200)
+        thread_html = thread_response.get_data(as_text=True)
+        self.assertRegex(
+            thread_html,
+            r'id="message-badge"[^>]*hidden[^>]*>0</span>',
+        )
+        conn = app_module.get_db()
+        unread_count = conn.execute("""
+        SELECT COUNT(*) FROM messages
+        WHERE recipient_id = ? AND read_at IS NULL""",
+        (self.user_id,)).fetchone()[0]
+        conn.close()
+        self.assertEqual(unread_count, 0)
+
+    def test_existing_message_rows_are_migrated_as_read(self):
+        conn = app_module.get_db()
+        conn.execute("DROP TABLE notifications")
+        conn.execute("DROP TABLE messages")
+        conn.execute("""
+        CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender_id INTEGER NOT NULL,
+            recipient_id INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+        conn.execute("""
+        INSERT INTO messages (sender_id, recipient_id, content, created_at)
+        VALUES (?, ?, ?, ?)""",
+        (self.other_user_id, self.user_id, "Legacy message", "2025-02-03 04:05:06"))
+        conn.commit()
+        conn.close()
+
+        app_module.create_table()
+
+        conn = app_module.get_db()
+        message = conn.execute(
+            "SELECT read_at FROM messages WHERE content = ?",
+            ("Legacy message",),
+        ).fetchone()
+        self.assertEqual(message["read_at"], "2025-02-03 04:05:06")
+        conn.close()
 
     def test_old_eventsource_clients_are_closed_without_streaming(self):
         message_response = self.client.get(
@@ -95,6 +171,7 @@ class UpdatePollingTests(unittest.TestCase):
         self.assertEqual(len(payload["notifications"]), 1)
         self.assertEqual(payload["notifications"][0]["actor_username"], "second_user")
         self.assertEqual(payload["unread_count"], 1)
+        self.assertEqual(payload["unread_message_count"], 0)
 
     def test_database_connections_use_wal_busy_timeout_and_lookup_indexes(self):
         conn = app_module.get_db()

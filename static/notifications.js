@@ -6,12 +6,15 @@
     const list = document.querySelector("#notification-list");
     const markAll = document.querySelector("#notification-read-all");
     const error = document.querySelector("#notification-error");
+    const messageBadge = document.querySelector("#message-badge");
+    const messageLink = messageBadge?.closest(".bottom-nav-link");
 
     if (!widget || !trigger || !panel || !badge || !list || !markAll) {
         return;
     }
 
     let unreadCount = Number(badge.textContent) || 0;
+    let unreadMessageCount = Number(messageBadge?.textContent) || 0;
     let latestNotificationId = Number(widget.dataset.latestId) || 0;
     let pollTimer = null;
     let pollInProgress = false;
@@ -19,12 +22,30 @@
     let pollFailed = false;
 
     const updateCount = () => {
-        document.querySelectorAll(".notification-badge").forEach((countBadge) => {
+        document.querySelectorAll(
+            "#notification-badge, [data-notification-badge]"
+        ).forEach((countBadge) => {
             countBadge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
             countBadge.hidden = unreadCount === 0;
         });
         markAll.disabled = unreadCount === 0;
         trigger.setAttribute("aria-label", `Notifications, ${unreadCount} unread`);
+    };
+
+    const updateMessageCount = () => {
+        if (!messageBadge) {
+            return;
+        }
+        messageBadge.textContent = unreadMessageCount > 99
+            ? "99+"
+            : String(unreadMessageCount);
+        messageBadge.hidden = unreadMessageCount === 0;
+        messageLink?.setAttribute(
+            "aria-label",
+            unreadMessageCount
+                ? `Messages, ${unreadMessageCount} unread`
+                : "Messages"
+        );
     };
 
     const addNotification = (notification) => {
@@ -65,9 +86,14 @@
 
         unreadCount += 1;
         updateCount();
+        if (notification.kind === "message") {
+            unreadMessageCount += 1;
+            updateMessageCount();
+        }
     };
 
     updateCount();
+    updateMessageCount();
     trigger.addEventListener("click", () => {
         const isOpen = !panel.hidden;
         panel.hidden = isOpen;
@@ -93,10 +119,12 @@
                 throw new Error(result.error || "Could not update notifications.");
             }
             unreadCount = result.unread_count;
+            unreadMessageCount = Number(result.unread_message_count) || 0;
             list.querySelectorAll(".notification-item").forEach((item) => {
                 item.classList.remove("is-unread");
             });
             updateCount();
+            updateMessageCount();
         } catch (readError) {
             if (error) {
                 error.textContent = readError.message || "Could not update notifications.";
@@ -147,7 +175,9 @@
                 );
             }
             unreadCount = Number(result.unread_count) || 0;
+            unreadMessageCount = Number(result.unread_message_count) || 0;
             updateCount();
+            updateMessageCount();
             if (error) {
                 error.hidden = true;
             }

@@ -251,6 +251,7 @@ def notification_context():
         return {
             "notifications": [],
             "notification_count": 0,
+            "unread_message_count": 0,
             "notifications_latest_id": 0
         }
 
@@ -264,12 +265,17 @@ def notification_context():
     SELECT COUNT(*) FROM notifications
     WHERE recipient_id = ? AND read_at IS NULL""",
     (recipient_id,)).fetchone()[0]
+    unread_message_count = conn.execute("""
+    SELECT COUNT(*) FROM messages
+    WHERE recipient_id = ? AND read_at IS NULL""",
+    (recipient_id,)).fetchone()[0]
     rows = notification_rows(conn, recipient_id, 10)
     conn.commit()
     conn.close()
     return {
         "notifications": [notification_payload(row) for row in rows],
         "notification_count": notification_count,
+        "unread_message_count": unread_message_count,
         "notifications_latest_id": latest_id
     }
 
@@ -390,15 +396,27 @@ def create_table():
     recipient_id INTEGER NOT NULL,
     content TEXT NOT NULL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    read_at TEXT,
     FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE,
     CHECK (sender_id != recipient_id))""")
+    message_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(messages)")
+    }
+    if "read_at" not in message_columns:
+        conn.execute("ALTER TABLE messages ADD COLUMN read_at TEXT")
+        conn.execute("""
+        UPDATE messages SET read_at = COALESCE(created_at, CURRENT_TIMESTAMP)
+        WHERE read_at IS NULL""")
     conn.execute("""
     CREATE INDEX IF NOT EXISTS messages_sender_recipient_id
     ON messages(sender_id, recipient_id, id)""")
     conn.execute("""
     CREATE INDEX IF NOT EXISTS messages_recipient_sender_id
     ON messages(recipient_id, sender_id, id)""")
+    conn.execute("""
+    CREATE INDEX IF NOT EXISTS messages_recipient_read_id
+    ON messages(recipient_id, read_at, id)""")
 
     conn.execute("""
     CREATE TABLE IF NOT EXISTS notifications(
@@ -1261,6 +1279,12 @@ def message_thread(username):
         flash("You cannot message yourself.", "error")
         return redirect(url_for('profile', username=username))
 
+    conn.execute("""
+    UPDATE messages SET read_at = CURRENT_TIMESTAMP
+    WHERE recipient_id = ? AND sender_id = ? AND read_at IS NULL""",
+    (current_user_id, recipient['id']))
+    conn.commit()
+
     latest_message_id = conn.execute("""
     SELECT COALESCE(MAX(id), 0) FROM messages
     WHERE (sender_id = ? AND recipient_id = ?)
@@ -1357,6 +1381,10 @@ def message_events(username):
     except ValueError:
         abort(400)
     conn = get_db()
+    conn.execute("""
+    UPDATE messages SET read_at = CURRENT_TIMESTAMP
+    WHERE recipient_id = ? AND sender_id = ? AND read_at IS NULL""",
+    (current_user_id, recipient['id']))
     messages = conn.execute("""
     SELECT messages.id, messages.sender_id, messages.content, messages.created_at,
            users.username AS sender_username,
@@ -1371,8 +1399,16 @@ def message_events(username):
     LIMIT 100""",
     (after_id, current_user_id, recipient['id'], recipient['id'], current_user_id)
     ).fetchall()
+    unread_message_count = conn.execute("""
+    SELECT COUNT(*) FROM messages
+    WHERE recipient_id = ? AND read_at IS NULL""",
+    (current_user_id,)).fetchone()[0]
+    conn.commit()
     conn.close()
-    return jsonify({"messages": [dict(message) for message in messages]})
+    return jsonify({
+        "messages": [dict(message) for message in messages],
+        "unread_message_count": unread_message_count
+    })
 
 @app.route('/notifications/events')
 def notification_events():
@@ -1393,12 +1429,17 @@ def notification_events():
     SELECT COUNT(*) FROM notifications
     WHERE recipient_id = ? AND read_at IS NULL""",
     (recipient_id,)).fetchone()[0]
+    unread_message_count = conn.execute("""
+    SELECT COUNT(*) FROM messages
+    WHERE recipient_id = ? AND read_at IS NULL""",
+    (recipient_id,)).fetchone()[0]
     conn.close()
     return jsonify({
         "notifications": [
             notification_payload(notification) for notification in notifications
         ],
-        "unread_count": unread_count
+        "unread_count": unread_count,
+        "unread_message_count": unread_message_count
     })
 
 @app.route('/notifications/<int:notification_id>/open')
@@ -1452,9 +1493,16 @@ def mark_all_notifications_read():
     UPDATE notifications SET read_at = CURRENT_TIMESTAMP
     WHERE recipient_id = ? AND read_at IS NULL""",
     (recipient_id,))
+    unread_message_count = conn.execute("""
+    SELECT COUNT(*) FROM messages
+    WHERE recipient_id = ? AND read_at IS NULL""",
+    (recipient_id,)).fetchone()[0]
     conn.commit()
     conn.close()
-    return jsonify({"unread_count": 0})
+    return jsonify({
+        "unread_count": 0,
+        "unread_message_count": unread_message_count
+    })
 
 
 @app.route("/uploads/avatars/<path:filename>")
