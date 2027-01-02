@@ -16,14 +16,15 @@ load_dotenv()
 
 app = Flask(__name__)
 IS_RENDER = os.environ.get("RENDER", "").lower() == "true"
+IS_PYTHONANYWHERE = os.environ.get("PYTHONANYWHERE", "").lower() == "1"
 secret_key = os.environ.get("SECRET_KEY")
-if IS_RENDER and not secret_key:
-    raise RuntimeError("SECRET_KEY must be configured in the Render environment.")
+if (IS_RENDER or IS_PYTHONANYWHERE) and not secret_key:
+    raise RuntimeError("SECRET_KEY must be configured in the hosting environment.")
 app.secret_key = secret_key or secrets.token_hex(32)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=IS_RENDER
+    SESSION_COOKIE_SECURE=IS_RENDER or IS_PYTHONANYWHERE
 )
 app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024
 
